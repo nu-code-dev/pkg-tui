@@ -1,0 +1,79 @@
+#!/usr/bin/env bash
+# pkg — fuzzy package finder & installer for Arch Linux.
+# Works in fish, bash, zsh, or any shell that can run an executable.
+set -uo pipefail
+
+usage() {
+    cat <<'EOF'
+pkg — fuzzy package finder & installer for Arch Linux
+
+Usage:
+  pkg [options] [query...]
+
+  With a query, searches official repos + AUR (yay -Ssq).
+  Without one, browses every package in the sync repos.
+
+Keys:
+  Tab      mark multiple packages
+  Enter    install the selection
+  Ctrl-/   toggle the preview pane
+  Esc      cancel
+
+Options:
+  -a, --ask    let yay ask for confirmation
+  -h, --help   show this help
+EOF
+}
+
+ask=0
+queries=()
+
+while (($#)); do
+    case "$1" in
+        -h|--help) usage; exit 0 ;;
+        -a|--ask) ask=1; shift ;;
+        --) shift; queries+=("$@"); break ;;
+        -*) printf 'pkg: unknown option %s\n\n' "$1" >&2; usage >&2; exit 2 ;;
+        *) queries+=("$1"); shift ;;
+    esac
+done
+
+if ! command -v fzf >/dev/null 2>&1; then
+    echo 'pkg: fzf is required — install it with: sudo pacman -S fzf' >&2
+    exit 1
+fi
+
+if ! command -v yay >/dev/null 2>&1; then
+    echo 'pkg: yay is required — see https://github.com/Jguer/yay#installation' >&2
+    exit 1
+fi
+
+if ((${#queries[@]})); then
+    picked=$(yay -Ssq "${queries[@]}" | fzf --multi \
+        --prompt='pkg> ' \
+        --header='Tab: multi-select   Enter: install   Esc: cancel' \
+        --preview 'yay -Si {1}' \
+        --preview-window 'right:60%:wrap' \
+        --bind 'ctrl-/:toggle-preview')
+else
+    picked=$(yay -Slq | fzf --multi \
+        --prompt='pkg> ' \
+        --header='Tab: multi-select   Enter: install   Esc: cancel' \
+        --preview 'yay -Si {1}' \
+        --preview-window 'right:60%:wrap' \
+        --bind 'ctrl-/:toggle-preview')
+fi
+
+if [[ -z $picked ]]; then
+    echo 'Cancelled.'
+    exit 0
+fi
+
+mapfile -t selected <<< "$picked"
+printf 'Installing %s...\n' "${selected[*]}"
+
+if ((ask)); then
+    yay -S "${selected[@]}"
+else
+    yay -S --needed --noconfirm "${selected[@]}"
+fi
